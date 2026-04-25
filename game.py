@@ -78,9 +78,16 @@ SUN_SPAWN_INTERVAL = 7000
 SUN_VALUE = 25
 SUN_COLLECT_TARGET_X = 50
 SUN_COLLECT_TARGET_Y = 40
-WAVE_INITIAL_ZOMBIES = 3
+WAVE_INITIAL_ZOMBIES = 2
 WAVE_ZOMBIE_INCREMENT = 2
 ZOMBIE_SPAWN_INTERVAL_WAVE = 3000
+
+GAME_START_DELAY = 10000
+SUN_AUTO_COLLECT_DELAY = 3000
+NEXT_WAVE_COOLDOWN = 5000
+
+ZOMBIE_SPAWN_DISTANCE = 80
+ZOMBIE_ENTER_DURATION = 500
 
 STATE_MENU = "menu"
 STATE_PLAYING = "playing"
@@ -337,13 +344,20 @@ class Zombie:
         self.body_height = 38
         
         grid_y = TOP_BAR_HEIGHT + row * CELL_HEIGHT
-        self.x = SCREEN_WIDTH + 40
+        self.start_x = SCREEN_WIDTH + ZOMBIE_SPAWN_DISTANCE
+        self.target_x = SCREEN_WIDTH + 20
+        self.x = self.start_x
         self.y = grid_y + CELL_HEIGHT // 2
         
         self.is_eating = False
         self.last_eat_time = 0
         self.active = True
         self.hit_flash = 0
+        
+        self.spawn_time = pygame.time.get_ticks()
+        self.entering = True
+        self.enter_start_x = self.start_x
+        self.display_health = 0
     
     def get_rect(self):
         return pygame.Rect(
@@ -358,28 +372,44 @@ class Zombie:
             self.hit_flash -= 1
         
         current_time = pygame.time.get_ticks()
-        self.is_eating = False
         
-        zombie_rect = self.get_rect()
-        target_plant = None
+        if self.entering:
+            elapsed = current_time - self.spawn_time
+            if elapsed < ZOMBIE_ENTER_DURATION:
+                progress = elapsed / ZOMBIE_ENTER_DURATION
+                self.x = self.enter_start_x - (self.enter_start_x - self.target_x) * progress
+                self.display_health = int(self.max_health * progress)
+            else:
+                self.entering = False
+                self.x = self.target_x
+                self.display_health = self.max_health
         
-        for plant in plants:
-            if plant.row == self.row:
-                plant_rect = plant.get_rect()
-                if zombie_rect.colliderect(plant_rect):
-                    target_plant = plant
-                    self.is_eating = True
-                    break
-        
-        if self.is_eating and target_plant:
-            if current_time - self.last_eat_time >= ZOMBIE_EAT_INTERVAL:
-                target_plant.take_damage(ZOMBIE_EAT_DAMAGE)
-                self.last_eat_time = current_time
-        else:
-            self.x -= self.speed
-        
-        if self.x - self.body_width // 2 <= SLOT_AREA_WIDTH:
-            return "game_over"
+        if not self.entering:
+            self.is_eating = False
+            
+            zombie_rect = self.get_rect()
+            target_plant = None
+            
+            for plant in plants:
+                if plant.row == self.row:
+                    plant_rect = plant.get_rect()
+                    if zombie_rect.colliderect(plant_rect):
+                        target_plant = plant
+                        self.is_eating = True
+                        break
+            
+            if self.is_eating and target_plant:
+                if current_time - self.last_eat_time >= ZOMBIE_EAT_INTERVAL:
+                    target_plant.take_damage(ZOMBIE_EAT_DAMAGE)
+                    self.last_eat_time = current_time
+            else:
+                self.x -= self.speed
+            
+            if self.display_health > self.health:
+                self.display_health = self.health
+            
+            if self.x - self.body_width // 2 <= SLOT_AREA_WIDTH:
+                return "game_over"
         
         return None
     
@@ -390,55 +420,108 @@ class Zombie:
             self.active = False
     
     def draw(self, screen):
+        current_time = pygame.time.get_ticks()
+        
+        if self.entering:
+            elapsed = current_time - self.spawn_time
+            if elapsed < ZOMBIE_ENTER_DURATION:
+                alpha = int(255 * (elapsed / ZOMBIE_ENTER_DURATION))
+            else:
+                alpha = 255
+        else:
+            alpha = 255
+        
+        if alpha <= 0:
+            return
+        
         base_color = WHITE if self.hit_flash > 0 else GRAY_ZOMBIE
         dark_color = WHITE if self.hit_flash > 0 else DARK_GRAY_ZOMBIE
         
         body_top = self.y - self.body_height // 2
         head_center_y = body_top - self.head_radius
         
-        # 身体
-        body_rect = pygame.Rect(
-            self.x - self.body_width // 2,
-            body_top,
-            self.body_width,
-            self.body_height
-        )
-        pygame.draw.rect(screen, base_color, body_rect)
-        pygame.draw.rect(screen, BLACK, body_rect, 2)
-        
-        # 头
-        pygame.draw.circle(screen, base_color, (int(self.x), int(head_center_y)), self.head_radius)
-        pygame.draw.circle(screen, BLACK, (int(self.x), int(head_center_y)), self.head_radius, 2)
-        
-        # 眼睛
-        pygame.draw.circle(screen, BLOOD_RED, (int(self.x - 5), int(head_center_y - 3)), 3)
-        pygame.draw.circle(screen, BLOOD_RED, (int(self.x + 5), int(head_center_y - 3)), 3)
-        
-        # 手臂
-        arm_width = 6
-        arm_height = 28
-        arm_y = body_top + 5
-        
-        left_arm_x = self.x - self.body_width // 2 - arm_width - 3
-        pygame.draw.rect(screen, dark_color, (left_arm_x, arm_y, arm_width, arm_height))
-        pygame.draw.rect(screen, BLACK, (left_arm_x, arm_y, arm_width, arm_height), 1)
-        
-        right_arm_x = self.x + self.body_width // 2 + 3
-        pygame.draw.rect(screen, dark_color, (right_arm_x, arm_y, arm_width, arm_height))
-        pygame.draw.rect(screen, BLACK, (right_arm_x, arm_y, arm_width, arm_height), 1)
-        
-        # 血条
-        bar_width = 44
-        bar_height = 6
-        bar_x = self.x - bar_width // 2
-        bar_y = head_center_y - self.head_radius - 12
-        
-        pygame.draw.rect(screen, BLOOD_DARK_RED, (bar_x, bar_y, bar_width, bar_height))
-        health_percent = self.health / self.max_health
-        current_width = int(bar_width * health_percent)
-        if current_width > 0:
-            pygame.draw.rect(screen, BLOOD_GREEN, (bar_x, bar_y, current_width, bar_height))
-        pygame.draw.rect(screen, BLACK, (bar_x, bar_y, bar_width, bar_height), 1)
+        if alpha < 255:
+            temp_surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+            
+            body_rect = pygame.Rect(
+                self.x - self.body_width // 2,
+                body_top,
+                self.body_width,
+                self.body_height
+            )
+            pygame.draw.rect(temp_surface, (*base_color, alpha), body_rect)
+            pygame.draw.rect(temp_surface, (*BLACK, alpha), body_rect, 2)
+            
+            pygame.draw.circle(temp_surface, (*base_color, alpha), (int(self.x), int(head_center_y)), self.head_radius)
+            pygame.draw.circle(temp_surface, (*BLACK, alpha), (int(self.x), int(head_center_y)), self.head_radius, 2)
+            
+            pygame.draw.circle(temp_surface, (*BLOOD_RED, alpha), (int(self.x - 5), int(head_center_y - 3)), 3)
+            pygame.draw.circle(temp_surface, (*BLOOD_RED, alpha), (int(self.x + 5), int(head_center_y - 3)), 3)
+            
+            arm_width = 6
+            arm_height = 28
+            arm_y = body_top + 5
+            
+            left_arm_x = self.x - self.body_width // 2 - arm_width - 3
+            pygame.draw.rect(temp_surface, (*dark_color, alpha), (left_arm_x, arm_y, arm_width, arm_height))
+            pygame.draw.rect(temp_surface, (*BLACK, alpha), (left_arm_x, arm_y, arm_width, arm_height), 1)
+            
+            right_arm_x = self.x + self.body_width // 2 + 3
+            pygame.draw.rect(temp_surface, (*dark_color, alpha), (right_arm_x, arm_y, arm_width, arm_height))
+            pygame.draw.rect(temp_surface, (*BLACK, alpha), (right_arm_x, arm_y, arm_width, arm_height), 1)
+            
+            bar_width = 44
+            bar_height = 6
+            bar_x = self.x - bar_width // 2
+            bar_y = head_center_y - self.head_radius - 12
+            
+            pygame.draw.rect(temp_surface, (*BLOOD_DARK_RED, alpha), (bar_x, bar_y, bar_width, bar_height))
+            health_percent = self.display_health / self.max_health
+            current_width = int(bar_width * health_percent)
+            if current_width > 0:
+                pygame.draw.rect(temp_surface, (*BLOOD_GREEN, alpha), (bar_x, bar_y, current_width, bar_height))
+            pygame.draw.rect(temp_surface, (*BLACK, alpha), (bar_x, bar_y, bar_width, bar_height), 1)
+            
+            screen.blit(temp_surface, (0, 0))
+        else:
+            body_rect = pygame.Rect(
+                self.x - self.body_width // 2,
+                body_top,
+                self.body_width,
+                self.body_height
+            )
+            pygame.draw.rect(screen, base_color, body_rect)
+            pygame.draw.rect(screen, BLACK, body_rect, 2)
+            
+            pygame.draw.circle(screen, base_color, (int(self.x), int(head_center_y)), self.head_radius)
+            pygame.draw.circle(screen, BLACK, (int(self.x), int(head_center_y)), self.head_radius, 2)
+            
+            pygame.draw.circle(screen, BLOOD_RED, (int(self.x - 5), int(head_center_y - 3)), 3)
+            pygame.draw.circle(screen, BLOOD_RED, (int(self.x + 5), int(head_center_y - 3)), 3)
+            
+            arm_width = 6
+            arm_height = 28
+            arm_y = body_top + 5
+            
+            left_arm_x = self.x - self.body_width // 2 - arm_width - 3
+            pygame.draw.rect(screen, dark_color, (left_arm_x, arm_y, arm_width, arm_height))
+            pygame.draw.rect(screen, BLACK, (left_arm_x, arm_y, arm_width, arm_height), 1)
+            
+            right_arm_x = self.x + self.body_width // 2 + 3
+            pygame.draw.rect(screen, dark_color, (right_arm_x, arm_y, arm_width, arm_height))
+            pygame.draw.rect(screen, BLACK, (right_arm_x, arm_y, arm_width, arm_height), 1)
+            
+            bar_width = 44
+            bar_height = 6
+            bar_x = self.x - bar_width // 2
+            bar_y = head_center_y - self.head_radius - 12
+            
+            pygame.draw.rect(screen, BLOOD_DARK_RED, (bar_x, bar_y, bar_width, bar_height))
+            health_percent = self.display_health / self.max_health
+            current_width = int(bar_width * health_percent)
+            if current_width > 0:
+                pygame.draw.rect(screen, BLOOD_GREEN, (bar_x, bar_y, current_width, bar_height))
+            pygame.draw.rect(screen, BLACK, (bar_x, bar_y, bar_width, bar_height), 1)
 
 
 class FallingSun:
@@ -455,10 +538,41 @@ class FallingSun:
             TOP_BAR_HEIGHT + self.radius + 20,
             TOP_BAR_HEIGHT + GRID_ROWS * CELL_HEIGHT - self.radius - 20
         )
+        
+        self.spawn_time = pygame.time.get_ticks()
+        self.fallen = False
+        
+        self.collecting = False
+        self.collect_start_time = 0
+        self.collect_start_x = 0
+        self.collect_start_y = 0
+        self.collect_duration = 500
     
-    def update(self):
-        if self.y < self.target_y:
-            self.y += SUN_FALL_SPEED
+    def update(self, current_time):
+        if not self.fallen:
+            if self.y < self.target_y:
+                self.y += SUN_FALL_SPEED
+            else:
+                self.fallen = True
+        
+        if self.fallen and not self.collecting:
+            if current_time - self.spawn_time >= SUN_AUTO_COLLECT_DELAY:
+                self.collecting = True
+                self.collect_start_time = current_time
+                self.collect_start_x = self.x
+                self.collect_start_y = self.y
+        
+        if self.collecting:
+            collect_elapsed = current_time - self.collect_start_time
+            if collect_elapsed < self.collect_duration:
+                progress = collect_elapsed / self.collect_duration
+                self.x = self.collect_start_x + (SUN_COLLECT_TARGET_X - self.collect_start_x) * progress
+                self.y = self.collect_start_y + (SUN_COLLECT_TARGET_Y - self.collect_start_y) * progress
+            else:
+                self.active = False
+                return SUN_VALUE
+        
+        return 0
     
     def get_rect(self):
         return pygame.Rect(
@@ -590,6 +704,7 @@ class Game:
         self.sun_value = INITIAL_SUN
         self.wave_number = 1
         self.score = 0
+        self.kills = 0
         
         self.plants = []
         self.zombies = []
@@ -607,8 +722,11 @@ class Game:
         self.zombies_to_spawn = 0
         self.last_zombie_spawn_time = 0
         self.can_start_next_wave = False
+        self.next_wave_cd_time = 0
         
         self.last_sun_spawn_time = pygame.time.get_ticks()
+        self.game_start_time = 0
+        self.first_wave_started = False
         
         # 按钮
         self.menu_start_rect = pygame.Rect(SCREEN_WIDTH // 2 - 90, SCREEN_HEIGHT // 2 - 20, 180, 50)
@@ -630,6 +748,7 @@ class Game:
         self.sun_value = INITIAL_SUN
         self.wave_number = 1
         self.score = 0
+        self.kills = 0
         
         self.plants = []
         self.zombies = []
@@ -643,28 +762,33 @@ class Game:
         self.zombies_to_spawn = 0
         self.last_zombie_spawn_time = 0
         self.can_start_next_wave = False
+        self.next_wave_cd_time = 0
         
         self.last_sun_spawn_time = pygame.time.get_ticks()
+        self.game_start_time = pygame.time.get_ticks()
+        self.first_wave_started = False
         
         current_time = pygame.time.get_ticks()
         for card in self.cards:
             card.last_use_time = -card.cooldown_time
             card.selected = False
         
-        self.start_wave()
+        self.can_start_next_wave = True
     
     def start_wave(self):
         self.wave_in_progress = True
+        self.first_wave_started = True
         self.zombies_to_spawn = WAVE_INITIAL_ZOMBIES + (self.wave_number - 1) * WAVE_ZOMBIE_INCREMENT
         self.last_zombie_spawn_time = pygame.time.get_ticks()
         self.can_start_next_wave = False
+        self.next_wave_cd_time = pygame.time.get_ticks()
         
-        self.spawn_three_zombies_immediate()
+        self.spawn_two_zombies_immediate()
     
-    def spawn_three_zombies_immediate(self):
+    def spawn_two_zombies_immediate(self):
         available_rows = list(range(GRID_ROWS))
         random.shuffle(available_rows)
-        for i in range(min(3, len(available_rows))):
+        for i in range(min(2, len(available_rows))):
             row = available_rows[i]
             zombie = Zombie(row, self.wave_number)
             self.zombies.append(zombie)
@@ -771,6 +895,16 @@ class Game:
         
         current_time = pygame.time.get_ticks()
         
+        # 开局10秒后自动开始第一波（如果还没开始）
+        if not self.first_wave_started:
+            if current_time - self.game_start_time >= GAME_START_DELAY:
+                self.start_wave()
+        
+        # 检查下一波冷却是否结束
+        if not self.can_start_next_wave and not self.wave_in_progress:
+            if current_time - self.next_wave_cd_time >= NEXT_WAVE_COOLDOWN:
+                self.can_start_next_wave = True
+        
         # 自然掉落阳光
         if current_time - self.last_sun_spawn_time >= SUN_SPAWN_INTERVAL:
             self.falling_suns.append(FallingSun())
@@ -778,7 +912,11 @@ class Game:
         
         # 更新自然掉落的阳光
         for sun in self.falling_suns[:]:
-            sun.update()
+            result = sun.update(current_time)
+            if result > 0:
+                self.sun_value += result
+            if not sun.active:
+                self.falling_suns.remove(sun)
         
         # 更新向日葵产生的阳光
         for sun in self.produced_suns[:]:
@@ -798,7 +936,7 @@ class Game:
         if self.wave_in_progress:
             if self.zombies_to_spawn == 0 and len(self.zombies) == 0:
                 self.wave_in_progress = False
-                self.can_start_next_wave = True
+                self.next_wave_cd_time = current_time
         
         # 向日葵产阳光
         for plant in self.plants:
@@ -831,7 +969,8 @@ class Game:
                         pea.active = False
                         if not zombie.active:
                             self.zombies.remove(zombie)
-                            self.score += 100
+                            self.kills += 1
+                            self.score += 50
                         break
         
         # 更新僵尸
@@ -1086,14 +1225,11 @@ class Game:
         self.screen.blit(overlay, (0, 0))
         
         draw_text(self.screen, "游戏结束", self.font_huge, BLOOD_RED,
-                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 100, center=True)
-        draw_text(self.screen, "游戏结束", self.font_huge, (150, 0, 0),
-                  SCREEN_WIDTH // 2 + 2, SCREEN_HEIGHT // 2 - 98, center=True)
+                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 120, center=True)
         
-        draw_text(self.screen, "波数: " + str(self.wave_number), self.font_large, WHITE,
-                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 40, center=True)
-        draw_text(self.screen, "得分: " + str(self.score), self.font_large, YELLOW_SUN,
-                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2, center=True)
+        draw_text(self.screen, "击杀僵尸: " + str(self.kills) + "只  得分: " + str(self.score), 
+                  self.font_large, YELLOW_SUN,
+                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 50, center=True)
         
         mouse_pos = pygame.mouse.get_pos()
         
