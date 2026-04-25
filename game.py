@@ -65,17 +65,19 @@ PEASHOOTER_COST = 100
 PEASHOOTER_COOLDOWN = 7000
 PEASHOOTER_ATTACK_INTERVAL = 2000
 PEASHOOTER_HEALTH = 100
-PEA_RADIUS = 6
+PEA_RADIUS = 8
 PEA_SPEED = 10
 PEA_DAMAGE = 20
 ZOMBIE_INITIAL_HEALTH = 100
-ZOMBIE_INITIAL_SPEED = 0.5
+ZOMBIE_INITIAL_SPEED = 0.8
 ZOMBIE_SPEED_INCREMENT = 0.1
 ZOMBIE_EAT_DAMAGE = 8
 ZOMBIE_EAT_INTERVAL = 600
 SUN_FALL_SPEED = 1.5
 SUN_SPAWN_INTERVAL = 7000
 SUN_VALUE = 25
+SUN_COLLECT_TARGET_X = 50
+SUN_COLLECT_TARGET_Y = 40
 WAVE_INITIAL_ZOMBIES = 3
 WAVE_ZOMBIE_INCREMENT = 2
 ZOMBIE_SPAWN_INTERVAL_WAVE = 3000
@@ -196,16 +198,19 @@ class Plant:
         return self.health <= 0
     
     def draw_health_bar(self, screen):
-        bar_width = 44
+        bar_width = self.width
         bar_height = 6
         bar_x = self.x - bar_width // 2
-        bar_y = self.y - self.height // 2 - 12
+        bar_y = self.y - self.height // 2
         
         pygame.draw.rect(screen, BLOOD_DARK_RED, (bar_x, bar_y, bar_width, bar_height))
         health_percent = self.health / self.max_health
         current_width = int(bar_width * health_percent)
         if current_width > 0:
-            pygame.draw.rect(screen, BLOOD_GREEN, (bar_x, bar_y, current_width, bar_height))
+            if health_percent < 0.5:
+                pygame.draw.rect(screen, BLOOD_RED, (bar_x, bar_y, current_width, bar_height))
+            else:
+                pygame.draw.rect(screen, BLOOD_GREEN, (bar_x, bar_y, current_width, bar_height))
         pygame.draw.rect(screen, BLACK, (bar_x, bar_y, bar_width, bar_height), 1)
 
 
@@ -316,8 +321,8 @@ class Pea:
     
     def draw(self, screen):
         pygame.draw.circle(screen, GREEN_PEA, (int(self.x), int(self.y)), self.radius)
-        pygame.draw.circle(screen, BLACK, (int(self.x), int(self.y)), self.radius, 1)
-        pygame.draw.circle(screen, (100, 255, 100), (int(self.x) - 2, int(self.y) - 2), 2)
+        pygame.draw.circle(screen, WHITE, (int(self.x), int(self.y)), self.radius, 2)
+        pygame.draw.circle(screen, (100, 255, 100), (int(self.x) - 2, int(self.y) - 2), 3)
 
 
 class Zombie:
@@ -481,9 +486,15 @@ class ProducedSun:
         
         self.rise_duration = 800
         self.rise_start_y = y
-        self.rise_target_y = y - 50
+        self.rise_target_y = y - 30
         
-        self.stay_duration = 3000
+        self.stay_duration = 2000
+        
+        self.collect_duration = 500
+        self.collecting = False
+        self.collect_start_time = 0
+        self.collect_start_x = 0
+        self.collect_start_y = 0
     
     def update(self, current_time):
         elapsed = current_time - self.spawn_time
@@ -494,8 +505,20 @@ class ProducedSun:
         elif elapsed < self.rise_duration + self.stay_duration:
             self.y = self.rise_target_y
         else:
-            self.active = False
-            return SUN_VALUE
+            if not self.collecting:
+                self.collecting = True
+                self.collect_start_time = current_time
+                self.collect_start_x = self.x
+                self.collect_start_y = self.y
+            
+            collect_elapsed = current_time - self.collect_start_time
+            if collect_elapsed < self.collect_duration:
+                progress = collect_elapsed / self.collect_duration
+                self.x = self.collect_start_x + (SUN_COLLECT_TARGET_X - self.collect_start_x) * progress
+                self.y = self.collect_start_y + (SUN_COLLECT_TARGET_Y - self.collect_start_y) * progress
+            else:
+                self.active = False
+                return SUN_VALUE
         
         return 0
     
@@ -523,9 +546,9 @@ class Card:
         self.last_use_time = -cooldown_time
         
         self.x = 15
-        self.y = TOP_BAR_HEIGHT + 20 + y_offset
+        self.y = TOP_BAR_HEIGHT + 15 + y_offset
         self.width = 90
-        self.height = 85
+        self.height = 110
         
         self.selected = False
     
@@ -577,7 +600,7 @@ class Game:
         self.grid = [[None for _ in range(GRID_COLS)] for _ in range(GRID_ROWS)]
         
         self.sunflower_card = Card("sunflower", "向日葵", SUNFLOWER_COST, SUNFLOWER_COOLDOWN, 0)
-        self.peashooter_card = Card("peashooter", "豌豆射手", PEASHOOTER_COST, PEASHOOTER_COOLDOWN, 100)
+        self.peashooter_card = Card("peashooter", "豌豆射手", PEASHOOTER_COST, PEASHOOTER_COOLDOWN, 125)
         self.cards = [self.sunflower_card, self.peashooter_card]
         
         self.wave_in_progress = False
@@ -635,6 +658,18 @@ class Game:
         self.zombies_to_spawn = WAVE_INITIAL_ZOMBIES + (self.wave_number - 1) * WAVE_ZOMBIE_INCREMENT
         self.last_zombie_spawn_time = pygame.time.get_ticks()
         self.can_start_next_wave = False
+        
+        self.spawn_three_zombies_immediate()
+    
+    def spawn_three_zombies_immediate(self):
+        available_rows = list(range(GRID_ROWS))
+        random.shuffle(available_rows)
+        for i in range(min(3, len(available_rows))):
+            row = available_rows[i]
+            zombie = Zombie(row, self.wave_number)
+            self.zombies.append(zombie)
+            if self.zombies_to_spawn > 0:
+                self.zombies_to_spawn -= 1
     
     def spawn_zombie(self):
         if self.zombies_to_spawn > 0:
@@ -995,12 +1030,9 @@ class Game:
                 pygame.draw.circle(self.screen, BLACK, (int(cx), int(cy)), 14, 1)
                 pygame.draw.circle(self.screen, DARK_GREEN, (int(cx + 10), int(cy)), 4)
             
-            draw_text(self.screen, card.name, get_chinese_font(12), BLACK,
-                      cx, card.y + card.height - 22, center=True)
-            
             cost_color = BLACK if can_afford else (80, 80, 80)
-            draw_text(self.screen, str(card.cost), self.font_small, cost_color,
-                      cx, card.y + card.height - 8, center=True)
+            draw_text(self.screen, card.name + " " + str(card.cost), get_chinese_font(14), cost_color,
+                      cx, card.y + card.height - 15, center=True)
             
             if is_on_cd:
                 cd_percent = card.get_cooldown_percent(current_time)
