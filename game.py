@@ -219,7 +219,7 @@ class Sunflower(Plant):
     
     def produce_sun(self, current_time):
         self.last_sun_time = current_time
-        return ProducedSun(self.x, self.y - 30)
+        return ProducedSun(self.x, self.y)
     
     def draw(self, screen):
         # 茎
@@ -373,7 +373,7 @@ class Zombie:
         else:
             self.x -= self.speed
         
-        if self.x - self.body_width // 2 <= 0:
+        if self.x - self.body_width // 2 <= SLOT_AREA_WIDTH:
             return "game_over"
         
         return None
@@ -481,7 +481,7 @@ class ProducedSun:
         
         self.rise_duration = 800
         self.rise_start_y = y
-        self.rise_target_y = y - 35
+        self.rise_target_y = y - 50
         
         self.stay_duration = 3000
     
@@ -551,7 +551,7 @@ class Game:
         pygame.init()
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         try:
-            pygame.display.set_caption("Plants vs Zombies")
+            pygame.display.set_caption("植物大战僵尸")
         except:
             pass
         self.clock = pygame.time.Clock()
@@ -566,6 +566,7 @@ class Game:
         self.state = STATE_MENU
         self.sun_value = INITIAL_SUN
         self.wave_number = 1
+        self.score = 0
         
         self.plants = []
         self.zombies = []
@@ -575,8 +576,8 @@ class Game:
         
         self.grid = [[None for _ in range(GRID_COLS)] for _ in range(GRID_ROWS)]
         
-        self.sunflower_card = Card("sunflower", "Sunflower", SUNFLOWER_COST, SUNFLOWER_COOLDOWN, 0)
-        self.peashooter_card = Card("peashooter", "Peashooter", PEASHOOTER_COST, PEASHOOTER_COOLDOWN, 100)
+        self.sunflower_card = Card("sunflower", "向日葵", SUNFLOWER_COST, SUNFLOWER_COOLDOWN, 0)
+        self.peashooter_card = Card("peashooter", "豌豆射手", PEASHOOTER_COST, PEASHOOTER_COOLDOWN, 100)
         self.cards = [self.sunflower_card, self.peashooter_card]
         
         self.wave_in_progress = False
@@ -605,6 +606,7 @@ class Game:
     def reset_game(self):
         self.sun_value = INITIAL_SUN
         self.wave_number = 1
+        self.score = 0
         
         self.plants = []
         self.zombies = []
@@ -774,15 +776,8 @@ class Game:
         for plant in self.plants:
             if isinstance(plant, PeaShooter):
                 if plant.can_attack(current_time):
-                    has_zombie = False
-                    for zombie in self.zombies:
-                        if zombie.row == plant.row and zombie.x > plant.x:
-                            has_zombie = True
-                            break
-                    
-                    if has_zombie:
-                        pea = plant.attack(current_time)
-                        self.peas.append(pea)
+                    pea = plant.attack(current_time)
+                    self.peas.append(pea)
         
         # 更新豌豆
         for pea in self.peas[:]:
@@ -801,6 +796,7 @@ class Game:
                         pea.active = False
                         if not zombie.active:
                             self.zombies.remove(zombie)
+                            self.score += 100
                         break
         
         # 更新僵尸
@@ -842,15 +838,51 @@ class Game:
                 random.randint(30, 80)
             )
             pygame.draw.circle(self.screen, color, (x, y), size)
+        
+        clouds = [
+            (100, 60, 40),
+            (300, 90, 50),
+            (500, 50, 35),
+            (700, 80, 45),
+        ]
+        for cx, cy, size in clouds:
+            pygame.draw.circle(self.screen, WHITE, (cx, cy), size)
+            pygame.draw.circle(self.screen, WHITE, (cx - size, cy + size // 3), size // 2)
+            pygame.draw.circle(self.screen, WHITE, (cx + size, cy + size // 3), size // 2)
+            pygame.draw.circle(self.screen, WHITE, (cx, cy + size // 2), size // 2)
+        
+        trees = [
+            (80, int(SCREEN_HEIGHT * 0.4), 20),
+            (SCREEN_WIDTH - 80, int(SCREEN_HEIGHT * 0.35), 25),
+            (200, int(SCREEN_HEIGHT * 0.45), 18),
+            (SCREEN_WIDTH - 200, int(SCREEN_HEIGHT * 0.5), 22),
+        ]
+        for tx, ty, trunk_w in trees:
+            trunk_h = trunk_w * 2
+            pygame.draw.rect(self.screen, WOOD_BROWN, 
+                           (tx - trunk_w // 2, ty, trunk_w, trunk_h))
+            pygame.draw.rect(self.screen, BLACK, 
+                           (tx - trunk_w // 2, ty, trunk_w, trunk_h), 1)
+            leaf_radius = trunk_w * 2
+            pygame.draw.circle(self.screen, DARK_GREEN, (tx, ty - leaf_radius // 2), leaf_radius)
+            pygame.draw.circle(self.screen, BLACK, (tx, ty - leaf_radius // 2), leaf_radius, 1)
     
     def draw_menu(self):
         self.draw_menu_background()
         
-        # 标题
-        draw_text(self.screen, "PLANTS VS ZOMBIES", self.font_title, WHITE,
-                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 120, center=True)
-        draw_text(self.screen, "PLANTS VS ZOMBIES", self.font_title, (0, 80, 0),
-                  SCREEN_WIDTH // 2 + 2, SCREEN_HEIGHT // 2 - 118, center=True)
+        title_x = SCREEN_WIDTH // 2
+        title_y = SCREEN_HEIGHT // 2 - 120
+        
+        outline_color = (0, 80, 0)
+        fill_color = (255, 215, 0)
+        
+        offsets = [(-2, -2), (2, -2), (-2, 2), (2, 2), (0, -2), (0, 2), (-2, 0), (2, 0)]
+        for ox, oy in offsets:
+            draw_text(self.screen, "植物大战僵尸", self.font_title, outline_color,
+                      title_x + ox, title_y + oy, center=True)
+        
+        draw_text(self.screen, "植物大战僵尸", self.font_title, fill_color,
+                  title_x, title_y, center=True)
         
         mouse_pos = pygame.mouse.get_pos()
         
@@ -859,7 +891,7 @@ class Game:
         start_color = BUTTON_GREEN_HOVER if start_hover else BUTTON_GREEN
         draw_rounded_rect(self.screen, start_color, self.menu_start_rect, border_radius=12)
         pygame.draw.rect(self.screen, BLACK, self.menu_start_rect, 2)
-        draw_text(self.screen, "Start Game", self.font_large, WHITE,
+        draw_text(self.screen, "开始游戏", self.font_large, WHITE,
                   self.menu_start_rect.centerx, self.menu_start_rect.centery, center=True)
         
         # 退出按钮
@@ -867,7 +899,7 @@ class Game:
         quit_color = BUTTON_RED_HOVER if quit_hover else BUTTON_RED
         draw_rounded_rect(self.screen, quit_color, self.menu_quit_rect, border_radius=12)
         pygame.draw.rect(self.screen, BLACK, self.menu_quit_rect, 2)
-        draw_text(self.screen, "Quit", self.font_large, WHITE,
+        draw_text(self.screen, "退出", self.font_large, WHITE,
                   self.menu_quit_rect.centerx, self.menu_quit_rect.centery, center=True)
     
     def draw_game_background(self):
@@ -901,11 +933,11 @@ class Game:
         pygame.draw.circle(self.screen, BLACK, (50, TOP_BAR_HEIGHT // 2), 18, 2)
         
         # 阳光文字
-        draw_text(self.screen, "Sun: " + str(self.sun_value), self.font_medium, WHITE,
+        draw_text(self.screen, "阳光: " + str(self.sun_value), self.font_medium, WHITE,
                   80, TOP_BAR_HEIGHT // 2 - 8)
         
         # 波数
-        draw_text(self.screen, "Wave: " + str(self.wave_number), self.font_medium, WHITE,
+        draw_text(self.screen, "波数: " + str(self.wave_number), self.font_medium, WHITE,
                   SCREEN_WIDTH // 2, TOP_BAR_HEIGHT // 2, center=True)
         
         # 下一波按钮
@@ -925,7 +957,7 @@ class Game:
         if enabled:
             pygame.draw.rect(self.screen, BLACK, self.next_wave_button_rect, 2)
         
-        draw_text(self.screen, "Next Wave", self.font_small, text_color,
+        draw_text(self.screen, "下一波", self.font_small, text_color,
                   self.next_wave_button_rect.centerx, self.next_wave_button_rect.centery, center=True)
     
     def draw_slot_area(self):
@@ -972,11 +1004,21 @@ class Game:
             
             if is_on_cd:
                 cd_percent = card.get_cooldown_percent(current_time)
-                cd_height = int(card.height * cd_percent)
-                overlay = pygame.Surface((card.width, cd_height))
+                overlay = pygame.Surface((card.width, card.height))
                 overlay.set_alpha(160)
                 overlay.fill(GRAY_COOLDOWN)
                 self.screen.blit(overlay, (card.x, card.y))
+                
+                circle_radius = min(card.width, card.height) // 2 - 10
+                circle_center_x = card.x + card.width // 2
+                circle_center_y = card.y + card.height // 2
+                
+                angle = 360 * (1 - cd_percent)
+                pygame.draw.arc(self.screen, WHITE, 
+                               (circle_center_x - circle_radius, circle_center_y - circle_radius,
+                                circle_radius * 2, circle_radius * 2),
+                               -3.14159 / 2, -3.14159 / 2 + 2 * 3.14159 * (1 - cd_percent),
+                               4)
                 
                 remaining = int((card.cooldown_time - (current_time - card.last_use_time)) / 1000) + 1
                 draw_text(self.screen, str(remaining) + "s", self.font_medium, WHITE,
@@ -1011,10 +1053,15 @@ class Game:
         overlay.fill(BLACK)
         self.screen.blit(overlay, (0, 0))
         
-        draw_text(self.screen, "GAME OVER", self.font_huge, BLOOD_RED,
-                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 80, center=True)
-        draw_text(self.screen, "GAME OVER", self.font_huge, (150, 0, 0),
-                  SCREEN_WIDTH // 2 + 2, SCREEN_HEIGHT // 2 - 78, center=True)
+        draw_text(self.screen, "游戏结束", self.font_huge, BLOOD_RED,
+                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 100, center=True)
+        draw_text(self.screen, "游戏结束", self.font_huge, (150, 0, 0),
+                  SCREEN_WIDTH // 2 + 2, SCREEN_HEIGHT // 2 - 98, center=True)
+        
+        draw_text(self.screen, "波数: " + str(self.wave_number), self.font_large, WHITE,
+                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 40, center=True)
+        draw_text(self.screen, "得分: " + str(self.score), self.font_large, YELLOW_SUN,
+                  SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2, center=True)
         
         mouse_pos = pygame.mouse.get_pos()
         
@@ -1022,14 +1069,14 @@ class Game:
         restart_color = BUTTON_GREEN_HOVER if restart_hover else BUTTON_GREEN
         draw_rounded_rect(self.screen, restart_color, self.go_restart_rect, border_radius=10)
         pygame.draw.rect(self.screen, WHITE, self.go_restart_rect, 2)
-        draw_text(self.screen, "Restart", self.font_large, WHITE,
+        draw_text(self.screen, "重新开始", self.font_large, WHITE,
                   self.go_restart_rect.centerx, self.go_restart_rect.centery, center=True)
         
         menu_hover = self.go_menu_rect.collidepoint(mouse_pos)
         menu_color = BUTTON_BLUE_HOVER if menu_hover else BUTTON_BLUE
         draw_rounded_rect(self.screen, menu_color, self.go_menu_rect, border_radius=10)
         pygame.draw.rect(self.screen, WHITE, self.go_menu_rect, 2)
-        draw_text(self.screen, "Main Menu", self.font_large, WHITE,
+        draw_text(self.screen, "返回主菜单", self.font_large, WHITE,
                   self.go_menu_rect.centerx, self.go_menu_rect.centery, center=True)
     
     def render(self):
